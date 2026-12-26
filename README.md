@@ -3,9 +3,7 @@
 Version 0.1: programa de Windows y plugin VST3 que convierten audio en MIDI con Basic Pitch.
 
 ## Descargar
-1. Pestaña **Actions** del repositorio.
-2. Abrir la ultima compilacion con tilde verde.
-3. Abajo, en **Artifacts**, bajar **AudioAMidi-Windows** y ejecutar el instalador.
+En **Releases**, bajar `AudioAMidi-Instalador.exe` de la version mas nueva y ejecutarlo.
 
 ## Usar
 - Cargar un audio (o arrastrarlo a la ventana), o tocar **Grabar** y dar play en el DAW.

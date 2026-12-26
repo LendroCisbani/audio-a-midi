@@ -3,6 +3,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-2022
@@ -47,3 +50,10 @@ jobs:
         with:
           name: AudioAMidi-Windows
           path: dist/AudioAMidi-Instalador.exe
+
+      - name: Publicar en Releases
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v0.1.${{ github.run_number }}" dist/AudioAMidi-Instalador.exe --target "${{ github.sha }}" --title "Audio a MIDI 0.1.${{ github.run_number }}" --notes "Bajar AudioAMidi-Instalador.exe, cerrar Ableton y ejecutarlo."
