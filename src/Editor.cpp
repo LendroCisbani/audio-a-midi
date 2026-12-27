@@ -1,5 +1,6 @@
 #include "Editor.h"
 #include "BinaryData.h"
+#include "Synth.h"
 
 namespace
 {
@@ -319,6 +320,14 @@ bool PianoRoll::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
+void Editor::showSource()
+{
+    const double v = mix.slider.getValue();
+    hearOriginal.setToggleState (v <= 0.0, juce::dontSendNotification);
+    hearMidi.setToggleState (v >= 100.0, juce::dontSendNotification);
+    hearBoth.setToggleState (v == 50.0, juce::dontSendNotification);
+}
+
 //==============================================================================
 Editor::Editor (Processor& p) : AudioProcessorEditor (p), processor (p), roll (p)
 {
@@ -375,13 +384,41 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), processor (p), roll (p
     auto apply = [this] { processor.applySettings (settingsFromKnobs(), ghosts.getToggleState()); };
     amount.slider.onValueChange = length.slider.onValueChange = minimum.slider.onValueChange = apply;
     ghosts.onClick = apply;
-    mix.slider.onValueChange = [this] { processor.mix = (float) mix.slider.getValue() / 100.0f; };
     tempo.slider.onValueChange = [this]
     {
         processor.bpm = tempo.slider.getValue();
         roll.repaint();
     };
     zoom.slider.onValueChange = [this] { roll.setZoom (zoom.slider.getValue()); };
+
+    // one click to compare: original only, MIDI only, or both
+    const std::pair<juce::TextButton*, double> sources[] = { { &hearOriginal, 0.0 }, { &hearMidi, 100.0 }, { &hearBoth, 50.0 } };
+    for (const auto& [button, value] : sources)
+    {
+        addAndMakeVisible (button);
+        button->onClick = [this, v = value]
+        {
+            mix.slider.setValue (v, juce::sendNotificationSync);
+            showSource();
+        };
+    }
+    mix.slider.onValueChange = [this]
+    {
+        processor.mix = (float) mix.slider.getValue() / 100.0f;
+        showSource();
+    };
+    for (int i = 0; i < synth::count; ++i)
+        instrument.addItem (synth::names[i], i + 1);
+    instrument.setSelectedId (processor.instrument.load() + 1, juce::dontSendNotification);
+    instrument.onChange = [this] { processor.instrument = instrument.getSelectedId() - 1; };
+    hearLabel.setText (utf8 ("Escuchar:"), juce::dontSendNotification);
+    soundLabel.setText ("Instrumento MIDI:", juce::dontSendNotification);
+    hearLabel.setJustificationType (juce::Justification::centredRight);
+    soundLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (hearLabel);
+    addAndMakeVisible (soundLabel);
+    addAndMakeVisible (instrument);
+    showSource();
 
     status.setJustificationType (juce::Justification::centred);
     viewport.setViewedComponent (&roll, false);
@@ -510,8 +547,17 @@ void Editor::resized()
         k->slider.setBounds (column);
     }
 
-    auto footer = area.removeFromBottom (46);
-    juce::ignoreUnused (footer);
+    auto listen = area.removeFromTop (34).withSizeKeepingCentre (650, 28);
+    hearLabel.setBounds (listen.removeFromLeft (90));
+    for (juce::TextButton* b : { &hearOriginal, &hearMidi, &hearBoth })
+    {
+        b->setBounds (listen.removeFromLeft (92));
+        listen.removeFromLeft (4);
+    }
+    soundLabel.setBounds (listen.removeFromLeft (150));
+    instrument.setBounds (listen.removeFromLeft (120));
+
+    area.removeFromBottom (46); // footer, drawn in paintOverChildren
     auto info = area.removeFromBottom (24);
     ghosts.setBounds (info.removeFromLeft (210));
     info.removeFromRight (210);

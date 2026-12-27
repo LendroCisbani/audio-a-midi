@@ -1,5 +1,6 @@
 #include "Plugin.h"
 #include "Editor.h"
+#include "Synth.h"
 #include "BinaryData.h"
 
 namespace
@@ -58,7 +59,8 @@ void Processor::renderPreview (juce::AudioBuffer<float>& buffer)
     const double end = start + count * step;
     const float blend = mix.load();
     const float dry = std::min (1.0f, 2.0f * (1.0f - blend)), wet = std::min (1.0f, 2.0f * blend);
-    constexpr double release = 0.03;
+    const int sound = instrument.load();
+    const double release = synth::releaseSeconds (sound);
 
     const a2m::Note* active[64];
     double frequency[64];
@@ -93,9 +95,8 @@ void Processor::renderPreview (juce::AudioBuffer<float>& buffer)
             if (age < 0 || left <= 0)
                 continue;
             const double envelope = std::min ({ 1.0, age / 0.005, left / release });
-            const double phase = juce::MathConstants<double>::twoPi * frequency[v] * age;
-            sample += wet * (float) (envelope * (0.3 + 0.7 * active[v]->velocity) * 0.14
-                                         * (std::sin (phase) + 0.3 * std::sin (2.0 * phase)));
+            sample += wet * (float) (envelope * (0.3 + 0.7 * active[v]->velocity) * 0.2
+                                         * synth::sample (sound, frequency[v], age, sampleRate));
         }
 
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
@@ -454,6 +455,7 @@ void Processor::getStateInformation (juce::MemoryBlock& data)
     xml.setAttribute ("amount", amountOfNotes);
     xml.setAttribute ("length", noteLength);
     xml.setAttribute ("mix", mix.load());
+    xml.setAttribute ("instrument", instrument.load());
     xml.setAttribute ("onset", settings.onsetThreshold);
     xml.setAttribute ("frame", settings.frameThreshold);
     xml.setAttribute ("minMs", settings.minNoteMs);
@@ -470,6 +472,7 @@ void Processor::setStateInformation (const void* data, int size)
         amountOfNotes = (float) xml->getDoubleAttribute ("amount", 50.0);
         noteLength = (float) xml->getDoubleAttribute ("length", 67.0);
         mix = (float) xml->getDoubleAttribute ("mix", 0.5);
+        instrument = juce::jlimit (0, synth::count - 1, xml->getIntAttribute ("instrument", 0));
         settings.onsetThreshold = (float) xml->getDoubleAttribute ("onset", 0.5);
         settings.frameThreshold = (float) xml->getDoubleAttribute ("frame", 0.3);
         settings.minNoteMs = (float) xml->getDoubleAttribute ("minMs", 127.7);

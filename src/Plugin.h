@@ -52,6 +52,7 @@ public:
     void setPlayPosition (double seconds) { playPosition = std::max (0.0, seconds); }
     double getPlayPosition() const { return playPosition.load(); }
     std::atomic<float> mix { 0.5f };
+    std::atomic<int> instrument { 0 }; // see Synth.h
     juce::String getStatus() const;
     bool writeMidi (const juce::File&, double bpm) const;
 

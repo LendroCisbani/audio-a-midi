@@ -98,7 +98,10 @@ private:
     juce::TextButton load { "Cargar audio" }, record { "Grabar" }, play { "Escuchar" },
                      undo { "Deshacer" }, quantise { "Cuantizar" }, save { "Guardar MIDI" };
     DragButton drag;
-    juce::ComboBox grid;
+    juce::ComboBox grid, instrument;
+    juce::TextButton hearOriginal { "Original" }, hearMidi { "MIDI" }, hearBoth { "Ambos" };
+    juce::Label hearLabel, soundLabel;
+    void showSource();
     Knob amount, length, minimum, mix, tempo, zoom;
     juce::Label status;
     juce::ToggleButton ghosts;

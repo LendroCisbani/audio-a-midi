@@ -7,7 +7,8 @@ En **Releases**, bajar `ATM-Instalador.exe` de la version mas nueva, cerrar el D
 
 ## Usar
 - Cargar o arrastrar un audio, o tocar **Grabar** y dar play en el DAW.
-- **Escuchar** reproduce el audio y las notas; la perilla **Original / MIDI** los balancea.
+- **Escuchar** reproduce. Los botones **Original**, **MIDI** y **Ambos** cambian al instante; la perilla
+  **Original / MIDI** hace mezclas intermedias. Se elige el instrumento del MIDI.
   Clic en la forma de onda para elegir desde donde.
 - Editar: arrastrar una nota para moverla, su borde derecho para alargarla, doble clic para crear,
   clic derecho (o Supr) para borrar, **Deshacer** para volver.
