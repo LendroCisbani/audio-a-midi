@@ -42,6 +42,12 @@ std::vector<Note> decodeNotes (const Activations&, const Settings&);
 
 std::vector<Note> removeHarmonicGhosts (const std::vector<Note>&);
 
+// Tempo estimate (BPM, 80-160) from the network's onset activations; 0 if unclear.
+double estimateTempo (const Matrix& onsets);
+
+// Snaps starts and ends to a grid of "step" seconds, counted from the start of the audio.
+std::vector<Note> quantise (std::vector<Note>, double step);
+
 class Model
 {
 public:

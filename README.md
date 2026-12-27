@@ -1,16 +1,18 @@
-# Audio a MIDI
+# ATM
 
-Version 0.1: programa de Windows y plugin VST3 que convierten audio en MIDI con Basic Pitch.
+Programa de Windows y plugin VST3 que convierten audio en MIDI (Basic Pitch).
 
 ## Descargar
-En **Releases**, bajar `AudioAMidi-Instalador.exe` de la version mas nueva y ejecutarlo.
+En **Releases**, bajar `ATM-Instalador.exe` de la version mas nueva, cerrar el DAW y ejecutarlo.
 
 ## Usar
-- Cargar un audio (o arrastrarlo a la ventana), o tocar **Grabar** y dar play en el DAW.
-- Poner el BPM del proyecto (en el plugin se toma solo).
-- Arrastrar **Arrastrar MIDI** a una pista MIDI.
-- Clic derecho sobre una nota para borrarla. Mover un control vuelve a calcular las notas.
+- Cargar o arrastrar un audio, o tocar **Grabar** y dar play en el DAW.
+- **Escuchar** reproduce el audio y las notas; la perilla **Original / MIDI** los balancea.
+  Clic en la forma de onda para elegir desde donde.
+- Editar: arrastrar una nota para moverla, su borde derecho para alargarla, doble clic para crear,
+  clic derecho (o Supr) para borrar, **Deshacer** para volver.
+- **Cuantizar** ajusta a la grilla elegida, segun el BPM.
+- Arrastrar **Arrastrar MIDI** a una pista.
 
 ## Todavia no tiene
-Modo para mezclas completas, pitch bend, escuchar el MIDI, mover o crear notas, forma de onda,
-indicador de confianza, ni uso de la placa de video. No esta medido contra Ableton.
+Modo para mezclas completas, pitch bend, uso de la placa de video. No esta medido contra Ableton.

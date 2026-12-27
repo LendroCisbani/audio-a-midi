@@ -45,9 +45,87 @@ bool Processor::isBusesLayoutSupported (const BusesLayout& layout) const
         && (out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo());
 }
 
+// Plays the analysed audio and the detected notes with a simple synth. No allocation.
+void Processor::renderPreview (juce::AudioBuffer<float>& buffer)
+{
+    buffer.clear();
+    const juce::SpinLock::ScopedTryLockType lock (playLock);
+    if (! lock.isLocked())
+        return;
+
+    const double start = playPosition.load(), step = 1.0 / sampleRate;
+    const int count = buffer.getNumSamples();
+    const double end = start + count * step;
+    const float blend = mix.load();
+    const float dry = std::min (1.0f, 2.0f * (1.0f - blend)), wet = std::min (1.0f, 2.0f * blend);
+    constexpr double release = 0.03;
+
+    const a2m::Note* active[64];
+    double frequency[64];
+    int voices = 0;
+    double lastEnd = 0;
+    for (const auto& n : playNotes)
+    {
+        lastEnd = std::max (lastEnd, n.end);
+        if (n.start < end && n.end + release > start && voices < 64)
+        {
+            active[voices] = &n;
+            frequency[voices++] = 440.0 * std::pow (2.0, (n.pitch - 69) / 12.0);
+        }
+    }
+
+    for (int i = 0; i < count; ++i)
+    {
+        const double t = start + i * step;
+        float sample = 0;
+
+        const double index = t * originalRate;
+        const auto k = (size_t) index;
+        if (k + 1 < original.size())
+        {
+            const float f = (float) (index - (double) k);
+            sample = dry * (original[k] * (1.0f - f) + original[k + 1] * f);
+        }
+
+        for (int v = 0; v < voices; ++v)
+        {
+            const double age = t - active[v]->start, left = active[v]->end + release - t;
+            if (age < 0 || left <= 0)
+                continue;
+            const double envelope = std::min ({ 1.0, age / 0.005, left / release });
+            const double phase = juce::MathConstants<double>::twoPi * frequency[v] * age;
+            sample += wet * (float) (envelope * (0.3 + 0.7 * active[v]->velocity) * 0.14
+                                         * (std::sin (phase) + 0.3 * std::sin (2.0 * phase)));
+        }
+
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            buffer.setSample (ch, i, juce::jlimit (-1.0f, 1.0f, sample));
+    }
+
+    playPosition = end;
+    if (end >= std::max (lastEnd, (double) original.size() / originalRate))
+    {
+        previewing = false;
+        playPosition = 0.0;
+    }
+}
+
+void Processor::setPlaying (bool shouldPlay)
+{
+    if (shouldPlay && (isRecording() || getAudioLength() <= 0))
+        return;
+    previewing = shouldPlay;
+}
+
 // Audio passes through untouched. No allocation, files or blocking here.
 void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
+    if (previewing.load() && ! recording.load())
+    {
+        renderPreview (buffer);
+        return;
+    }
+
     bool playing = true;
     if (auto* head = getPlayHead())
         if (auto position = head->getPosition())
@@ -80,6 +158,7 @@ void Processor::startRecording()
     if (isThreadRunning())
         return;
 
+    previewing = false;
     std::vector<float> fresh ((size_t) (sampleRate * maxSeconds), 0.0f);
     {
         const juce::SpinLock::ScopedLockType lock (recordLock);
@@ -118,6 +197,7 @@ void Processor::loadFile (const juce::File& file)
     if (isThreadRunning() || isRecording())
         return;
 
+    previewing = false;
     pendingFile = file;
     pendingAudio.clear();
     startThread();
@@ -165,6 +245,17 @@ void Processor::run()
 void Processor::analyse (std::vector<float> audio, double rate)
 {
     setStatus ("Preparando el audio...");
+
+    std::vector<float> overview;
+    const double perPeak = rate / peaksPerSecond;
+    for (double at = 0; at < (double) audio.size(); at += perPeak)
+    {
+        float peak = 0;
+        for (auto i = (size_t) at; i < std::min (audio.size(), (size_t) (at + perPeak)); ++i)
+            peak = std::max (peak, std::abs (audio[i]));
+        overview.push_back (peak);
+    }
+
     auto resampled = a2m::resample (audio, rate, a2m::modelSampleRate);
 
     if (model == nullptr)
@@ -184,11 +275,28 @@ void Processor::analyse (std::vector<float> audio, double rate)
     if (threadShouldExit())
         return;
 
+    const bool detectTempo = wrapperType == wrapperType_Standalone;
+    if (detectTempo)
+        if (const double found = a2m::estimateTempo (result.onsets); found > 0)
+            bpm = found;
+
+    {
+        const juce::SpinLock::ScopedLockType lock (playLock);
+        original.swap (audio);
+        originalRate = rate;
+    }
+
     a2m::Settings s;
     bool ghosts;
     {
         const juce::ScopedLock lock (resultLock);
         activations = std::move (result);
+        peaks = std::move (overview);
+        audioLength = (double) original.size() / originalRate;
+        history.clear();
+        edited = false;
+        notes.clear();
+        playPosition = 0.0;
         s = settings;
         ghosts = removeGhosts;
     }
@@ -199,12 +307,82 @@ void Processor::updateNotes (const a2m::Settings& s, bool ghosts)
 {
     {
         const juce::ScopedLock lock (resultLock);
+        if (edited)
+            history.push_back (notes); // manual work can be recovered with Undo
+        edited = false;
         notes = a2m::decodeNotes (activations, s);
         if (ghosts)
             notes = a2m::removeHarmonicGhosts (notes);
-        status = juce::String ((int) notes.size()) + " notas. Clic derecho sobre una nota para borrarla.";
+        status = juce::String ((int) notes.size()) + " notas";
     }
+    publishNotes();
     sendChangeMessage();
+}
+
+void Processor::publishNotes()
+{
+    auto copy = getNotes();
+    const juce::SpinLock::ScopedLockType lock (playLock);
+    playNotes.swap (copy);
+}
+
+void Processor::beginEdit()
+{
+    const juce::ScopedLock lock (resultLock);
+    history.push_back (notes);
+    if (history.size() > 100)
+        history.erase (history.begin());
+    edited = true;
+}
+
+void Processor::setNotes (std::vector<a2m::Note> fresh)
+{
+    {
+        const juce::ScopedLock lock (resultLock);
+        notes = std::move (fresh);
+        status = juce::String ((int) notes.size()) + " notas";
+    }
+    publishNotes();
+    sendChangeMessage();
+}
+
+void Processor::undo()
+{
+    std::vector<a2m::Note> previous;
+    {
+        const juce::ScopedLock lock (resultLock);
+        if (history.empty())
+            return;
+        previous = std::move (history.back());
+        history.pop_back();
+    }
+    setNotes (std::move (previous));
+}
+
+bool Processor::canUndo() const
+{
+    const juce::ScopedLock lock (resultLock);
+    return ! history.empty();
+}
+
+void Processor::quantiseNotes (double beats)
+{
+    if (getNotes().empty())
+        return;
+    beginEdit();
+    setNotes (a2m::quantise (getNotes(), beats * 60.0 / bpm.load()));
+}
+
+double Processor::getAudioLength() const
+{
+    const juce::ScopedLock lock (resultLock);
+    return audioLength;
+}
+
+std::vector<float> Processor::getPeaks() const
+{
+    const juce::ScopedLock lock (resultLock);
+    return peaks;
 }
 
 // Re-reads the stored network output, so it is fast. Manual deletions are reset.
@@ -242,17 +420,6 @@ std::vector<a2m::Note> Processor::getNotes() const
     return notes;
 }
 
-void Processor::removeNote (int index)
-{
-    {
-        const juce::ScopedLock lock (resultLock);
-        if (index < 0 || index >= (int) notes.size())
-            return;
-        notes.erase (notes.begin() + index);
-    }
-    sendChangeMessage();
-}
-
 bool Processor::writeMidi (const juce::File& file, double tempo) const
 {
     constexpr int ticksPerQuarter = 960;
@@ -284,6 +451,9 @@ bool Processor::writeMidi (const juce::File& file, double tempo) const
 void Processor::getStateInformation (juce::MemoryBlock& data)
 {
     juce::XmlElement xml ("A2M");
+    xml.setAttribute ("amount", amountOfNotes);
+    xml.setAttribute ("length", noteLength);
+    xml.setAttribute ("mix", mix.load());
     xml.setAttribute ("onset", settings.onsetThreshold);
     xml.setAttribute ("frame", settings.frameThreshold);
     xml.setAttribute ("minMs", settings.minNoteMs);
@@ -297,6 +467,9 @@ void Processor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
     {
         const juce::ScopedLock lock (resultLock);
+        amountOfNotes = (float) xml->getDoubleAttribute ("amount", 50.0);
+        noteLength = (float) xml->getDoubleAttribute ("length", 67.0);
+        mix = (float) xml->getDoubleAttribute ("mix", 0.5);
         settings.onsetThreshold = (float) xml->getDoubleAttribute ("onset", 0.5);
         settings.frameThreshold = (float) xml->getDoubleAttribute ("frame", 0.3);
         settings.minNoteMs = (float) xml->getDoubleAttribute ("minMs", 127.7);

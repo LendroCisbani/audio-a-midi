@@ -14,6 +14,15 @@ int main (int argc, char** argv)
     std::string bytes ((std::istreambuf_iterator<char> (file)), {});
     a2m::Model model (argv[1], bytes.data(), bytes.size());
 
+    if (argc > 3 && std::string (argv[3]) == "--tempo")
+    {
+        std::ifstream raw (argv[4], std::ios::binary);
+        std::string r ((std::istreambuf_iterator<char> (raw)), {});
+        const auto* f = reinterpret_cast<const float*> (r.data());
+        std::printf ("%.2f\n", a2m::estimateTempo (model.run ({ f, f + r.size() / 4 }).onsets));
+        return 0;
+    }
+
     if (argc > 3) // print notes of a raw file, for comparison with the Python reference
     {
         std::ifstream raw (argv[3], std::ios::binary);
@@ -57,6 +66,27 @@ int main (int argc, char** argv)
             found = found || (note.pitch == pitches[n] && std::abs (note.start - (0.5 + n)) < 0.06);
         ok = ok && found;
     }
+    const auto snapped = a2m::quantise ({ { 0.26, 0.49, 60, 1.0f } }, 0.25);
+    ok = ok && std::abs (snapped[0].start - 0.25) < 1e-9 && std::abs (snapped[0].end - 0.5) < 1e-9;
+
+    // eight seconds of eighth notes at 123 BPM
+    std::vector<float> loop ((size_t) (a2m::modelSampleRate * 16), 0.0f);
+    const int scale[] = { 57, 59, 50, 55, 62, 67 };
+    const double step = 60.0 / 123.0 / 2.0;
+    for (int k = 0; (k + 1) * step < 16.0; ++k)
+    {
+        const double hz = 440.0 * std::pow (2.0, (scale[k % 6] - 69) / 12.0);
+        const auto from = (size_t) (k * step * a2m::modelSampleRate);
+        for (size_t i = 0; i < (size_t) (step * 0.9 * a2m::modelSampleRate); ++i)
+        {
+            const double t = i / (double) a2m::modelSampleRate;
+            loop[from + i] = (float) (0.4 * std::exp (-6.0 * t) * std::min (1.0, t * 300) * std::sin (2 * pi * hz * t));
+        }
+    }
+    const double tempo = a2m::estimateTempo (model.run (loop).onsets);
+    std::printf ("tempo estimado: %.2f BPM\n", tempo);
+    ok = ok && std::abs (tempo - 123.0) < 0.5;
+
     std::puts (ok ? "OK: las tres notas fueron detectadas" : "FALLO: notas incorrectas");
     return ok ? 0 : 1;
 }

@@ -23,7 +23,7 @@ jobs:
           Rename-Item $name ort
 
       - name: Configurar
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DORT_DIR="${{ github.workspace }}/ort"
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DORT_DIR="${{ github.workspace }}/ort" -DATM_BUILD=${{ github.run_number }}
 
       - name: Compilar
         run: cmake --build build --config Release --parallel
@@ -37,23 +37,23 @@ jobs:
         run: |
           Invoke-WebRequest "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip" -OutFile pluginval.zip
           Expand-Archive pluginval.zip -DestinationPath pluginval
-          $p = Start-Process ./pluginval/pluginval.exe -ArgumentList '--strictness-level 5 --skip-gui-tests --validate "build/AudioAMidi_artefacts/Release/VST3/Audio a MIDI.vst3"' -Wait -PassThru -NoNewWindow
+          $p = Start-Process ./pluginval/pluginval.exe -ArgumentList '--strictness-level 5 --skip-gui-tests --validate "build/AudioAMidi_artefacts/Release/VST3/ATM.vst3"' -Wait -PassThru -NoNewWindow
           exit $p.ExitCode
 
       - name: Crear instalador
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\AudioAMidi.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVer=0.2.${{ github.run_number }} installer\AudioAMidi.iss
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AudioAMidi-Windows
-          path: dist/AudioAMidi-Instalador.exe
+          name: ATM-Windows
+          path: dist/ATM-Instalador.exe
 
       - name: Publicar en Releases
         if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.1.${{ github.run_number }}" dist/AudioAMidi-Instalador.exe --target "${{ github.sha }}" --title "Audio a MIDI 0.1.${{ github.run_number }}" --notes "Bajar AudioAMidi-Instalador.exe, cerrar Ableton y ejecutarlo."
+        run: gh release create "v0.2.${{ github.run_number }}" dist/ATM-Instalador.exe --target "${{ github.sha }}" --title "ATM 0.2.${{ github.run_number }}" --notes "Bajar ATM-Instalador.exe, cerrar Ableton y ejecutarlo."

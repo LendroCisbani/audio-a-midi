@@ -17,7 +17,7 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "Audio a MIDI"; }
+    const juce::String getName() const override { return "ATM"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0; }
@@ -36,11 +36,27 @@ public:
     bool isRecording() const { return recording.load(); }
     void applySettings (const a2m::Settings&, bool removeGhosts);
     std::vector<a2m::Note> getNotes() const;
-    void removeNote (int index);
+    // Manual editing. beginEdit() stores an undo step; setNotes() replaces the notes.
+    void beginEdit();
+    void setNotes (std::vector<a2m::Note>);
+    void undo();
+    bool canUndo() const;
+    void quantiseNotes (double beats); // 0.25 = sixteenth
+    double getAudioLength() const;
+    std::vector<float> getPeaks() const; // waveform overview, peaksPerSecond values a second
+    static constexpr double peaksPerSecond = 200.0;
+
+    // Preview. mix: 0 = original audio only, 1 = MIDI notes only.
+    void setPlaying (bool);
+    bool isPlaying() const { return previewing.load(); }
+    void setPlayPosition (double seconds) { playPosition = std::max (0.0, seconds); }
+    double getPlayPosition() const { return playPosition.load(); }
+    std::atomic<float> mix { 0.5f };
     juce::String getStatus() const;
     bool writeMidi (const juce::File&, double bpm) const;
 
     a2m::Settings settings;
+    float amountOfNotes = 50.0f, noteLength = 67.0f; // knob values, 0..100
     bool removeGhosts = true;
     std::atomic<double> bpm { 120.0 };
 
@@ -66,9 +82,24 @@ private:
     mutable juce::CriticalSection resultLock;
     a2m::Activations activations;
     std::vector<a2m::Note> notes;
-    juce::String status { "Carga un audio o graba la pista." };
+    juce::String status { "Arrastra un audio o graba la pista." };
 
     std::unique_ptr<a2m::Model> model;
+
+    void renderPreview (juce::AudioBuffer<float>&);
+    void publishNotes(); // copies notes for the audio thread
+    std::vector<std::vector<a2m::Note>> history;
+    bool edited = false;
+    std::vector<float> peaks;
+    double audioLength = 0;
+
+    // shared with the audio thread, under a try-lock
+    juce::SpinLock playLock;
+    std::vector<float> original;
+    double originalRate = 44100;
+    std::vector<a2m::Note> playNotes;
+    std::atomic<bool> previewing { false };
+    std::atomic<double> playPosition { 0.0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };
